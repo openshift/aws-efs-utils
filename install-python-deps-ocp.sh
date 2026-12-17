@@ -8,7 +8,14 @@
 set -euxo pipefail
 
 yum update -y
-yum install --setopt=tsflags=nodocs -y nfs-utils stunnel python3 openssl util-linux which make python3-pip python3-jmespath python3-urllib3 python3-six.noarch python3-wheel python3-dateutil
+# botocore >= 1.43.117 dropped Python 3.9 (requires >= 3.10). RHEL 9 has no 3.10
+# and 3.12 lacks python3.12-six, so install Python 3.11.
+yum install --setopt=tsflags=nodocs -y nfs-utils stunnel python3.11 openssl util-linux which make python3.11-pip python3.11-setuptools python3.11-wheel python3.11-urllib3 python3.11-pyyaml python3.11-six.noarch python3.11-packaging
+# Point /usr/bin/python3 at 3.11: mount -t efs (libmount) strips PATH before
+# spawning /sbin/mount.efs (#!/usr/bin/env python3), so PATH/venv workarounds
+# would fall back to 3.9. Safe in this container because yum/dnf-3 invoke
+# #!/usr/bin/python3.9 directly and yum update/install have already completed.
+alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
 yum clean all
 rm -rf /var/cache/yum/*
 
@@ -25,6 +32,9 @@ if [[ -v REMOTE_SOURCES ]]; then
         REQS="${REMOTE_SOURCES_DIR}/cachito-gomod-with-deps/app/requirements.txt.ocp"
     fi
 fi
+
+# Install setuptools-scm first so python-dateutil can resolve its version when built from sdist with --no-build-isolation.
+python3 -m pip install "$(grep -E '^setuptools[-_]scm==' "${REQS}")" --no-build-isolation
 
 # Finally, install all remaining requirements, ideally just botocore.
 # --no-build-isolation: use system setuptools and /bin/wheel from RPM packages.
